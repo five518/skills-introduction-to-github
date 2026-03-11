@@ -1,0 +1,420 @@
+================================================================================
+论文摘要（中英对照）
+Paper Summary (Chinese–English Bilingual)
+
+题目 / Title:
+  Pseudospectral Differential Dynamic Programming for Hypersonic
+  Trajectory Optimisation
+  伪谱微分动态规划在超声速飞行器轨迹优化中的应用
+
+作者 / Authors : Chen et al.
+期刊 / Journal : Chinese Journal of Aeronautics (CJA)
+年份 / Year    : 2025
+
+符号说明 / Notation note:
+  Ra₀ (数学符号) ≡ Ra0 (代码变量)   自由时间惩罚系数 / free-time penalty weight
+  Rₑ  (数学符号) ≡ Re  (代码变量)   地球半径 / Earth radius
+================================================================================
+
+
+────────────────────────────────────────────────────────────────────────────────
+一、研究背景与动机  /  1. Background and Motivation
+────────────────────────────────────────────────────────────────────────────────
+
+超声速滑翔飞行器（Hypersonic Gliding Vehicles, HGV）在高超声速再入段需要
+在严格的终端约束（位置、速度、弹道倾角）下实现最优能量管理。传统方法面临
+两大挑战：
+  (1) 实时性要求与最优性之间的矛盾；
+  (2) 气动参数不确定性带来的鲁棒性问题。
+
+本文提出 PDDP（Pseudospectral Differential Dynamic Programming）算法，
+将伪谱离散化与微分动态规划相结合，同时生成：
+  (a) 最优参考轨迹；
+  (b) 沿轨迹的线性闭环反馈律。
+
+Hypersonic gliding vehicles require optimal energy management during
+high-speed reentry with tight terminal constraints. PDDP combines
+pseudospectral collocation with Differential Dynamic Programming to
+simultaneously produce an optimal reference trajectory and a linear
+closed-loop feedback law along that trajectory.
+
+
+────────────────────────────────────────────────────────────────────────────────
+二、最优控制问题表述  /  2. Optimal Control Problem Formulation
+────────────────────────────────────────────────────────────────────────────────
+
+状态向量 / State vector  x ∈ ℝ⁶ :
+  x = [r, θ, φ, V, γ, ψ]ᵀ
+    r  – 地心距离 / geocentric radius           [m]
+    θ  – 经度     / longitude                   [rad]
+    φ  – 纬度     / latitude                    [rad]
+    V  – 飞行速度 / speed                       [m/s]
+    γ  – 弹道倾角 / flight-path angle           [rad]
+    ψ  – 航迹方位角/ heading angle (N of E)     [rad]
+
+控制向量 / Control vector  u ∈ ℝ² :
+  u = [α, σ]ᵀ
+    α  – 攻角     / angle of attack             [rad]  ∈ [-5°, 25°]
+    σ  – 倾侧角   / bank angle                  [rad]  ∈ [-85°, 85°]
+
+动力学方程 / Equations of motion  (Eqs. 1–5):
+  ṙ      = V sin γ
+  θ̇      = V cos γ sin ψ / (r cos φ)
+  φ̇      = V cos γ cos ψ / r
+  V̇      = -D - g sin γ
+  γ̇      = (L cos σ) / V - (g/V - V/r) cos γ
+  ψ̇      = L sin σ / (V cos γ) + V cos γ sin ψ tan φ / r
+
+  其中 / where:
+    g   = μ / r²                (局部重力 / local gravity)
+    ρ   = ρ₀ exp(-(r-Rₑ)/H)    (大气密度 / air density)
+    q   = ½ρV²                  (动压     / dynamic pressure)
+    L   = CL · q·Sref/m         (比升力   / specific lift)
+    D   = CD · q·Sref/m         (比阻力   / specific drag)
+    CL  = CL₀ + CLα · α
+    CD  = CD₀ + CDα · α + CDα² · α²
+
+自由终端时间最优控制问题 / Free-final-time OCP:
+
+  min_{u(·), tf}   Φ(x(tf), tf)  +  ∫₀ᵗᶠ L(x, u) dt
+
+  s.t.   ẋ = f(x, u),   x(0) = x₀,   c(x(tf)) = 0
+
+  其中代价函数 / where cost functions:
+    L(x, u) = (u - u₀)ᵀ R (u - u₀)          (控制代价 / control cost)
+    Φ(x, a) = λᵀ c(x) + (ρ/2)‖c(x)‖²  + Ra₀ a²
+              (增广 Lagrangian 终端代价 / augmented Lagrangian terminal cost)
+    c(x)    = x - xf                           (终端约束残差 / terminal residual)
+
+
+────────────────────────────────────────────────────────────────────────────────
+三、时间归一化  /  3. Time Normalisation
+────────────────────────────────────────────────────────────────────────────────
+
+令 s = t / tf，a = tf（自由飞行时间作为优化变量），则：
+
+  dx/ds = a · f(x, u),   s ∈ [0, 1]
+
+归一化后的最优控制问题 / Normalised OCP:
+
+  min_{u(·), a}   Φ(x(1), a)  +  a · ∫₀¹ L(x(s), u(s)) ds
+
+  s.t.   dx/ds = a f(x, u),   x(0) = x₀,   c(x(1)) = 0
+
+归一化 Hamiltonian / Normalised Hamiltonian:
+
+  H(x, u, Vx, a) = a · [L(x, u)  +  Vxᵀ f(x, u)]
+
+
+────────────────────────────────────────────────────────────────────────────────
+四、PDDP 核心理论：Hamiltonian 二阶展开  /  4. PDDP Core: Second-Order Hamiltonian
+────────────────────────────────────────────────────────────────────────────────
+
+在参考轨迹 (x̄, ū, Vx̄, ā) 处对 Hamiltonian 进行二阶 Taylor 展开：
+
+ΔH ≈ H̄ₓᵀ δx + H̄ᵤᵀ δu + H̄ₐ δa
+    + ½ δxᵀ H̄ₓₓ δx + δxᵀ H̄ₓᵤ δu + ½ δuᵀ H̄ᵤᵤ δu
+    + δxᵀ H̄ₓₐ δa + δuᵀ H̄ᵤₐ δa + ½ H̄ₐₐ δa²
+
+各矩阵定义（Eqs. 56–62） / Matrix definitions:
+
+  G1 = H̄ₓₓ = a·(Lₓₓ + fₓᵀ Vₓₓ fₓ + Vₓᵀ fₓₓ)        (nx×nx)
+  G2 = H̄ₓₐ = Hₓ/a + fₓᵀ Vₓₐ                         (nx×1)
+  G3 = H̄ₐₓ = G2ᵀ                                     (1×nx)
+  G4 = H̄ₐₐ = 2·Ra₀                                   (scalar)
+  G5 = H̄ᵤₓ = a·(Lₓᵤᵀ + fᵤᵀ Vₓₓ fₓ + Vₓᵀ fᵤₓ)       (nu×nx)
+  G6 = H̄ᵤₐ = Hᵤ/a + fᵤᵀ Vₓₐ                         (nu×1)
+
+最优控制律（驻值条件 H̄ᵤ = 0） / Optimal control (stationarity):
+
+  δu* = -H̄ᵤᵤ⁻¹ (H̄ᵤ + G5 δx + G6 δa)
+      = -H̄ᵤᵤ⁻¹ Hᵤ  -  Kᵤ δx  -  Kₐ δa
+
+  其中反馈增益 / where feedback gains:
+    Kᵤ(s) = H̄ᵤᵤ⁻¹ G5   (nu×nx, 状态反馈增益 / state feedback gain)
+    Kₐ(s) = H̄ᵤᵤ⁻¹ G6   (nu×1,  时间反馈增益 / time feedback gain)
+
+非齐次向量 / Non-homogeneous vectors (Eqs. 98–100):
+
+  g1 = f̄ - fᵤ Hᵤᵤ⁻¹ Hᵤ          (TPBVP-1 状态方程非齐次项)
+  g2 = Hᵤ                          (驻值残差)
+  g3 = -H̄ₓ + G5ᵀ Hᵤᵤ⁻¹ Hᵤ        (TPBVP-2 余状态方程非齐次项)
+
+
+────────────────────────────────────────────────────────────────────────────────
+五、LGR 伪谱离散化  /  5. LGR Pseudospectral Discretisation
+────────────────────────────────────────────────────────────────────────────────
+
+使用 Legendre–Gauss–Radau (LGR) 配点法将 s∈[0,1) 上的 ODE 离散化。
+
+LGR 节点 τₖ ∈ [-1, 1)，共 N 个节点（本实现 N=30）。
+
+变量映射 / Variable mapping:
+  s = (τ+1)/2,   wₛ = w/2,   Dₛ = 2D
+
+微分矩阵近似 / Differentiation matrix approximation:
+  dx/ds|_{s=sₖ} ≈ Σⱼ Dₛ(k,j) x(sⱼ)
+
+离散化动力学约束 / Discretised dynamics:
+  Σⱼ Dₛ(k,j) x(sⱼ) = a · f(x(sₖ), u(sₖ))   ∀k=1,...,N
+
+离散化后的 ODE 转化为大型稀疏线性代数方程组 / The ODE becomes a large sparse
+linear algebraic system.
+
+
+────────────────────────────────────────────────────────────────────────────────
+六、TPBVP-2：核心线性系统  /  6. TPBVP-2: Core Linear System
+────────────────────────────────────────────────────────────────────────────────
+
+求解变量 / Solution variables:
+  Y = [δx₁,...,δxₙ, δVx₁,...,δVxₙ, δa, δμ]
+    δxₖ  (nx×1) – k 节点处的状态偏差
+    δVxₖ (nx×1) – k 节点处的余状态偏差
+    δa   (1×1)  – 飞行时间偏差
+    δμ   (nx×1) – 终端乘子更新
+
+状态 ODE（每个节点 k） / State ODE (each node k):
+
+  Σⱼ Dₛ(k,j) δxⱼ  -  a·(fₓₖ + fᵤₖ Kᵤₖ) δxₖ  -  g1ₖ δa  =  0
+
+余状态 ODE（每个节点 k） / Costate ODE (each node k):
+
+  Σⱼ Dₛ(k,j) δVxⱼ  +  a·fₓₖᵀ δVxₖ  +  a·G1ₖ δxₖ  +  a·G2ₖ δa  =  a·g3ₖ
+
+边界条件 / Boundary conditions:
+
+  BC1（初始）:  δx(s=0) = 0          (初始状态固定)
+  BC2（终端）:  δVx(s=1) = φₓₓ δx(N) + φₓₐ δa - δμ + [φₓ - Vx(N)]
+
+稀疏矩阵方程 / Sparse matrix equation:
+
+  As · Y = b_rhs
+
+  其中 As 为 (2N·nx + 2·nx) × (2N·nx + 1 + nx) 的稀疏矩阵。
+
+解的维数 / Solution dimension: (N=30, nx=6, nu=2)
+  dim(Y) = 2×30×6 + 1 + 6 = 367
+
+
+────────────────────────────────────────────────────────────────────────────────
+七、收敛判据  /  7. Convergence Criterion (Eq. 124)
+────────────────────────────────────────────────────────────────────────────────
+
+  qᵢₜₑᵣ = ‖[δx_vec; δVx_vec; δa; δμ]‖ / (‖[x_traj; Vx_traj; a; μ]‖ + ε)
+
+  收敛条件 / Convergence: qᵢₜₑᵣ < q_tol = 1×10⁻⁴
+
+
+────────────────────────────────────────────────────────────────────────────────
+八、增广 Lagrangian 终端约束处理  /  8. Augmented Lagrangian Terminal Constraints
+────────────────────────────────────────────────────────────────────────────────
+
+终端代价 / Terminal cost:
+  Φ(xf, a) = λᵀ c(xf)  +  (ρ/2)‖c(xf)‖²  +  Ra₀ a²
+
+  其中 c(xf) = xf - x*f（终端约束残差）
+
+各阶导数 / Derivatives:
+  φₓ  = λ + ρ c(xf)                          (nx×1)
+  φₓₓ = ρ · I                                (nx×nx)
+  φₓₐ = 0                                    (nx×1)
+  φₐₐ = 2 Ra₀                               (scalar)
+
+乘子更新规则（每次迭代后） / Multiplier update (each iteration):
+  λ ← λ + ρ · c(xf)
+  ρ ← min(2ρ, 10⁵)   if ‖c(xf)‖ > 0.1
+
+
+────────────────────────────────────────────────────────────────────────────────
+九、无量纲化  /  9. Non-dimensionalisation
+────────────────────────────────────────────────────────────────────────────────
+
+参考尺度 / Reference scales:
+  r_scale = Rₑ = 6.3781×10⁶ m           (地球半径)
+  V_scale = √(μ/Rₑ) ≈ 7905  m/s         (第一宇宙速度)
+  t_scale = Rₑ / V_scale   ≈ 807   s    (时间尺度)
+  ang_scale = 1 rad                      (角度不缩放)
+
+状态缩放 / State scaling:
+  x_nd = [r/r_scale; θ; φ; V/V_scale; γ; ψ]
+
+控制缩放 / Control scaling:
+  u_nd = [α/(α_max-α_min); σ/(σ_max-σ_min)]
+
+代价权重缩放 / Cost weight scaling:
+  R_nd  = R  .* (us · usᵀ) · ts
+  Ra0_nd = Ra0 · ts²
+
+
+────────────────────────────────────────────────────────────────────────────────
+十、数值实现要点  /  10. Numerical Implementation Details
+────────────────────────────────────────────────────────────────────────────────
+
+(A) 复步微分（Complex-step Jacobians）
+    精度 O(h²)，h = 1×10⁻²⁰，无舍入误差消去问题：
+    ∂f/∂xₖ ≈ Im[f(x + i·h·eₖ)] / h
+
+(B) 矩阵条件数监控
+    每次迭代打印 cond(D) 与 cond(As)；
+    告警阈值：cond > 1×10¹⁰
+
+(C) Tikhonov 正则化
+    当 rcond(As) < reg_eps（默认 1×10⁻⁸）时自动添加 εI 并逐步倍增
+
+(D) 行列均衡缩放（solve_scaled_linear_system）
+    对 As 进行行/列最大值归一化，减少数值条件数
+
+(E) Huu 正定保证
+    Cholesky 分解检测；失败时补偿 λ_min + reg_eps
+
+(F) 初始猜测（Eq. 127）
+    x_traj = repmat(x₀, 1, N),  u_traj = repmat(u_trim, 1, N)
+
+
+────────────────────────────────────────────────────────────────────────────────
+十一、仿真参数（论文 Table 1–2）  /  11. Simulation Parameters (Paper Tables 1–2)
+────────────────────────────────────────────────────────────────────────────────
+
+物理常数 / Physical constants:
+  μ = 3.986004418×10¹⁴ m³/s²    (地球引力参数)
+  Rₑ = 6.3781×10⁶ m             (地球平均半径)
+  Ω  = 7.2921150×10⁻⁵ rad/s     (地球自转角速率)
+  ρ₀ = 1.225 kg/m³               (海平面大气密度)
+  H  = 7200 m                    (大气标高)
+
+飞行器参数 / Vehicle parameters:
+  m₀   = 2000 kg,  Sref = 10 m²
+  CL₀  = 0.05,  CLα  = 2.8
+  CD₀  = 0.06,  CDα  = 0.5,  CDα² = 1.2
+
+初始条件（Case 0） / Initial conditions:
+  r₀     = Rₑ + 80 000 m    (高度 80 km)
+  θ₀     = 0 rad,  φ₀ = 0 rad
+  V₀     = 6 000 m/s
+  γ₀     = -1° = -0.01745 rad
+  ψ₀     = 90° = 1.5708 rad
+
+终端条件 / Terminal conditions:
+  rf     = Rₑ + 30 000 m    (高度 30 km)
+  θf     = 5° = 0.08727 rad
+  Vf     = 1 800 m/s
+  γf     = -5° = -0.08727 rad
+
+代价权重 / Cost weights:
+  R      = diag([100, 100])
+  Ra₀    = 1,  ρ_term = 10,  q_tol = 1×10⁻⁴
+
+LGR 配点数 / LGR collocation points: N = 30
+最大迭代次数 / Max iterations: 30
+
+
+────────────────────────────────────────────────────────────────────────────────
+十二、PDDP 算法流程（Algorithm 1）  /  12. PDDP Algorithm Flow (Algorithm 1)
+────────────────────────────────────────────────────────────────────────────────
+
+输入 / Input:
+  x₀, xf, u_trim, N, a₀, R, Ra₀, ρ_term, q_tol
+
+初始化 / Initialisation (Eq. 127):
+  x̄(sₖ) = x₀  for all k
+  ū(sₖ) = u_trim  for all k
+  Vx̄(sₖ) = 0,  Vxā(sₖ) = 0
+  ā = a₀ / t_scale
+  λ = 0,  ρ = ρ_term
+
+主循环 / Main loop (iter = 1, 2, ..., max_iter):
+
+  ┌─────────────────────────────────────────────────────────────┐
+  │ Step 1: 在所有 N 个 LGR 节点处计算 Hamiltonian 矩阵          │
+  │         Compute G1~G6, g1~g3, Huu_inv, du* at all nodes    │
+  ├─────────────────────────────────────────────────────────────┤
+  │ Step 2: 计算动力学 Jacobian fₓ, fᵤ 和反馈增益预备项          │
+  │         Compute fₓ, fᵤ, Kᵤ = Huu_inv·G5 at all nodes      │
+  ├─────────────────────────────────────────────────────────────┤
+  │ Step 3: 组装稀疏 TPBVP-2 矩阵方程 As·Y = b                  │
+  │         Assemble sparse TPBVP-2: As·Y = b                  │
+  ├─────────────────────────────────────────────────────────────┤
+  │ Step 4: 求解 → 提取 δx, δVx, δa, δμ                         │
+  │         Solve → extract δx, δVx, δa, δμ                    │
+  ├─────────────────────────────────────────────────────────────┤
+  │ Step 5: 计算收敛判据 qᵢₜₑᵣ (Eq. 124)                        │
+  │         Compute qᵢₜₑᵣ                                      │
+  ├─────────────────────────────────────────────────────────────┤
+  │ Step 6: 更新轨迹                                             │
+  │         Update: x̄ += δx, Vx̄ += δVx, ā += δa, μ += δμ     │
+  │         Update controls: ū += du* (stationarity)            │
+  ├─────────────────────────────────────────────────────────────┤
+  │ Step 7: 更新增广 Lagrangian 乘子和惩罚因子                   │
+  │         Update: λ += ρ·c(xf),  ρ = min(2ρ, 10⁵)           │
+  ├─────────────────────────────────────────────────────────────┤
+  │ if qᵢₜₑᵣ < q_tol  → CONVERGED                              │
+  └─────────────────────────────────────────────────────────────┘
+
+输出 / Output:
+  x̄(s)         – 最优状态轨迹（物理量）
+  ū(s)         – 最优控制轨迹（物理量）
+  Kᵤ(s)        – 状态反馈增益矩阵（nu×nx×N）
+  Kₐ(s)        – 时间反馈增益向量（nu×N）
+  ā_opt        – 最优飞行时间 [s]
+  qᵢₜₑᵣ 历史   – 收敛历史
+
+
+────────────────────────────────────────────────────────────────────────────────
+十三、闭环反馈律  /  13. Closed-Loop Feedback Law
+────────────────────────────────────────────────────────────────────────────────
+
+在实际飞行中，当系统偏离参考轨迹时，使用以下反馈律实时修正控制量：
+
+  u*(x, a; s) = ū(s)  +  Kᵤ(s)·(x - x̄(s))  +  Kₐ(s)·(a - ā)
+
+  其中 s = t/a 为当前归一化时刻，(x - x̄) 为实际状态偏差，(a - ā) 为
+  飞行时间偏差。
+
+该反馈律在以下扰动下均有效 / Valid under perturbations:
+  - 气动系数误差 ±20%
+  - 质量误差 ±5%
+  - 初始状态偏差 ±2%
+
+
+────────────────────────────────────────────────────────────────────────────────
+十四、关键方程索引  /  14. Key Equation Index (Chen et al. CJA 2025)
+────────────────────────────────────────────────────────────────────────────────
+
+  Eq. 1–5    飞行器动力学方程 / Vehicle equations of motion
+  Eq. 56–62  Hamiltonian 二阶矩阵 G1~G6 定义 / Second-order Hamiltonian matrices
+  Eq. 88–100 TPBVP 系统组装 / TPBVP system assembly
+  Eq. 98–100 非齐次向量 g1, g2, g3 / Non-homogeneous vectors
+  Eq. 124    收敛判据 qᵢₜₑᵣ / Convergence criterion
+  Eq. 127    初始猜测（常值轨迹） / Initial guess (constant trajectory)
+  Table 1    代价权重与求解器参数 / Cost weights and solver parameters
+  Table 2    初始/终端条件 / Initial and terminal conditions
+  Algorithm 1 PDDP 主算法 / PDDP main algorithm
+
+
+────────────────────────────────────────────────────────────────────────────────
+十五、本实现对论文的扩展  /  15. Extensions Beyond the Paper
+────────────────────────────────────────────────────────────────────────────────
+
+本 MATLAB 实现在论文基础上增加了以下工程化处理：
+
+  (1) 完整无量纲化框架
+      — sim_params.m 中统一管理所有缩放尺度
+      — 保证不同量级的状态量在 TPBVP 矩阵中数值平衡
+
+  (2) 鲁棒线性系统求解器（solve_scaled_linear_system.m）
+      — 行列均衡缩放
+      — 自适应 Tikhonov 正则化（rcond 检测 + 指数倍增）
+      — 条件数实时打印
+
+  (3) 增广 Lagrangian 自适应惩罚
+      — 根据终端残差大小自动调整 ρ
+
+  (4) 复步 Jacobian（dynamics_model.m、hamiltonian_matrices.m）
+      — 精确到机器精度，无有限差分截断误差
+
+  (5) 完整的 Monte Carlo 分析框架（monte_carlo_sim.m）
+      — 同时扰动气动系数、质量、初始状态
+
+================================================================================
+end of paper_summary.txt
+================================================================================
