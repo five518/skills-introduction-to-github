@@ -1,5 +1,7 @@
 # PDDP Implementation – Next Steps
 
+> **中文摘要**（研究规划简介）：本文档追踪 PDDP 超声速飞行器轨迹优化实现的所有研究与工程任务，包括数值调试、矩阵稳定性、无量纲化处理、闭环反馈回放、Monte Carlo 鲁棒性分析，以及后续的 TPBVP-1 完整实现、参数灵敏度扫描等。完整中文文档请参阅 [README_zh.md](README_zh.md)。
+
 ## Overview
 
 This document tracks the planned research and engineering tasks for the

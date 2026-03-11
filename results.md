@@ -1,5 +1,7 @@
 # PDDP Implementation – Results Archive
 
+> **中文说明**：本文档归档所有关键仿真数值结果，包括矩阵条件数、终端约束残差、收敛历史等调试信息，以及与论文（Chen et al., CJA 2025）的对标数据。
+
 ## Overview
 
 This document archives all key numerical results from the PDDP hypersonic vehicle
